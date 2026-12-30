@@ -1,47 +1,52 @@
+#if UNITY_IOS
 using System.IO;
 using UnityEditor;
 using UnityEditor.Callbacks;
+using UnityEditor.iOS.Xcode;
 using UnityEngine;
 
-public class PostProcessIOS
+namespace TapMind.CustomAdapter.Editor
 {
-    [PostProcessBuild(45)]
-    private static void PostProcessBuild_iOS(BuildTarget target, string buildPath)
+    /// <summary>
+    /// Adds -ObjC to the UnityFramework linker flags, and reports an error if the TapMind Swift package is missing.
+    /// The External Dependency Manager adds the package itself (see AdPubDependencies.xml), but a Swift package cannot
+    /// set this flag. AppLovin MAX finds the adapter class by name at runtime, so without -ObjC the
+    /// linker drops the class and MAX cannot load it.
+    /// </summary>
+    internal static class PostProcessIOS
     {
-        if (target != BuildTarget.iOS)
-            return;
+        private const string LinkerFlags = "OTHER_LDFLAGS";
+        private const string ObjCFlag = "-ObjC";
+        private const string PackageUrl = "https://github.com/tapmind-tech/TapMind-CA-Applovin-iOS.git";
 
-        string podfilePath = Path.Combine(buildPath, "Podfile");
-
-        if (!File.Exists(podfilePath))
+        // Runs after the External Dependency Manager adds Swift packages (35).
+        [PostProcessBuild(45)]
+        private static void ConfigureXcodeProject(BuildTarget target, string buildPath)
         {
-            Debug.LogError("Podfile not found!");
-            return;
+            if (target != BuildTarget.iOS)
+                return;
+
+            string projectPath = PBXProject.GetPBXProjectPath(buildPath);
+
+            // Older External Dependency Manager versions ignore Swift packages without any message.
+            if (!File.ReadAllText(projectPath).Contains(PackageUrl))
+            {
+                Debug.LogError("[TapMind] The TapMind iOS adapter was not added to the Xcode project, so TapMind ads " +
+                    "will not load. Use com.google.external-dependency-manager 1.2.189 or higher (or " +
+                    "com.unity.external-dependency-manager 2.1.0 or higher), and turn on Swift Package Manager in its " +
+                    "iOS Resolver settings.");
+                return;
+            }
+
+            var project = new PBXProject();
+            project.ReadFromFile(projectPath);
+
+            // Remove then add, so an "Append" build does not list the flag twice.
+            project.UpdateBuildProperty(project.GetUnityFrameworkTargetGuid(), LinkerFlags,
+                new[] { ObjCFlag }, new[] { ObjCFlag });
+
+            project.WriteToFile(projectPath);
         }
-
-        string podfile = File.ReadAllText(podfilePath);
-
-        // Avoid duplicate insertion
-        if (podfile.Contains("TapMindAdapter"))
-            return;
-
-        string tapMindPods =
-            "  pod 'TapMindALAdapter', '2.1.13'\n" +
-            "  pod 'TapMindSDK', '1.2.8'\n";
-
-        // Insert pods before `end` of UnityFramework target
-        string targetBlock = "target 'UnityFramework' do";
-        int targetIndex = podfile.IndexOf(targetBlock);
-
-        if (targetIndex == -1)
-        {
-            Debug.LogError("UnityFramework target not found in Podfile");
-            return;
-        }
-
-        int endIndex = podfile.IndexOf("\nend", targetIndex);
-        podfile = podfile.Insert(endIndex, "\n" + tapMindPods);
-
-        File.WriteAllText(podfilePath, podfile);
     }
 }
+#endif

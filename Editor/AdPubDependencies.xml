@@ -11,11 +11,9 @@
     </androidPackage>
   </androidPackages>
 
-  <iosPods>
-    <iosPod name="TapMindALAdapter" version="2.1.13">
-      <sources>
-        <source>https://github.com/CocoaPods/Specs</source>
-      </sources>
-    </iosPod>
-  </iosPods>
+  <remoteSwiftPackages>
+    <remoteSwiftPackage url="https://github.com/tapmind-tech/TapMind-CA-Applovin-iOS.git" version="3.0.5">
+      <swiftPackage name="TapMindALAdapter" />
+    </remoteSwiftPackage>
+  </remoteSwiftPackages>
 </dependencies>
