@@ -1,0 +1,57 @@
+name: Tag and release
+
+# On every push to main: if package.json has a version without a release, create the tag (for example 4.1.0) and a
+# GitHub release with that version's section of CHANGELOG.md. Pushes that do not change the version do nothing.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version package.json)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error file=package.json::\"$version\" is not a valid version, for example 4.1.0"
+            exit 1
+          fi
+
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "::notice::Release $version already exists. Change the version in package.json to make a new release."
+            exit 0
+          fi
+
+          # The lines between "## [version]" and the next "## [" heading.
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v heading="## [$version]" '
+            index($0, "## [") == 1 { found = (index($0, heading) == 1); next }
+            found
+          ' CHANGELOG.md > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error file=CHANGELOG.md::No \"## [$version]\" section with text. Add it and push again."
+            exit 1
+          fi
+
+          options=(--title "$version" --notes-file "$notes")
+          if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
+          if git rev-parse -q --verify "refs/tags/$version" > /dev/null; then
+            options+=(--verify-tag)
+          else
+            options+=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$version" "${options[@]}"
